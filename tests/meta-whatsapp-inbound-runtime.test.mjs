@@ -132,3 +132,18 @@ test('missing Meta secret fails closed with 503',async()=>{
     assert.equal(dbCalls.length,before);
   }finally{missingConfig=false;}
 });
+
+// Coexistence requires separate handling for these event types, which this
+// receive-only text router does NOT implement. Until a consented design exists,
+// signed echoes/history/contact-sync/account events must not fabricate inbound
+// customer messages or bypass verified tenant routing.
+test('Coexistence-only event types never become fabricated inbound messages',async()=>{
+  const before=dbCalls.length;
+  for(const field of ['smb_message_echoes','history','smb_app_state_sync','account_update']){
+    const event=structuredClone(payload);
+    event.entry[0].changes[0].field=field;
+    const res=await globalThis.handler(await signedRequest(event));
+    assert.equal(res.status,200,'signed '+field+' should be safely acknowledged');
+  }
+  assert.equal(dbCalls.length,before,'no Coexistence event is a verified customer text');
+});
