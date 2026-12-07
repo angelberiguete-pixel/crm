@@ -25,7 +25,7 @@ test("one-time checkout explicitly names merchant payee and checks PayPal get-or
   assert.ok(checkIndex>0&&captureIndex>checkIndex);
 });
 test("PayPal signed webhook checks platform seller and verified external payee before recording",()=>{
-  assert.match(webhook,/verifyPaypalWebhook\(payload, req\.headers, token\)/);
+  assert.match(webhook,/verifyPaypalWebhook\(raw, req\.headers, token\)/);
   assert.match(webhook,/requireEmpresiaPayee\(ownership,unit\?\.payee\)/);
   assert.match(webhook,/requireEmpresiaPlatformTenant\(ownership,tracked\.seller_tenant_id\)/);
   assert.match(webhook,/\.select\("id,amount_cents,paypal_order_id,seller_tenant_id"\)/);
