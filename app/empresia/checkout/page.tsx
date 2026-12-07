@@ -8,7 +8,17 @@ import {supabase} from "@/lib/supabase";
 type Offer={id:string;slug:string;title:string;description:string;kind:"one_time"|"monthly";usd_price_cents:number;fulfillment:string};
 type Order={id:string;kind:string;status:string;amount_cents:number;paypal_order_id:string|null;paypal_subscription_id:string|null;created_at:string};
 const money=(n:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(n/100);
-const safePaypal=(value:unknown)=>typeof value==="string"&&value.startsWith("https://www.paypal.com/");
+const safePaypal=(value:unknown)=>{
+ if(typeof value!=="string")return false;
+ try{
+  const url=new URL(value);
+  if(url.protocol!=="https:"||url.username||url.password||url.port)return false;
+  if(url.hostname==="www.paypal.com")return true;
+  // Only allow the sandbox host while testing on a non-production origin.
+  return url.hostname==="www.sandbox.paypal.com"&&
+   typeof window!=="undefined"&&window.location.hostname!=="portal-empresia.vercel.app";
+ }catch{return false;}
+};
 
 export default function EmpresiaCheckout(){
  const [offer,setOffer]=useState<Offer|null>(null);

@@ -1,4 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.116.0";
+import {readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee} from "../_shared/empresia-paypal-scope.ts";
+import {paypalWebhookPostbackBody} from "../_shared/paypal-webhook-raw.ts";
 
 /**
  * PayPal invoice reconciliation for Family Power (and other tracked tenants).
@@ -104,7 +106,7 @@ async function reconcile(invoiceId: string, token: string) {
   return result.data;
 }
 
-async function verifyPaypalWebhook(event: unknown, headers: Headers, token: string): Promise<boolean> {
+async function verifyPaypalWebhook(rawEvent: string, headers: Headers, token: string): Promise<boolean> {
   const webhookId = env("PAYPAL_WEBHOOK_ID");
   if (!webhookId) throw Error("paypal_webhook_id_missing");
   const fields = [
@@ -115,15 +117,7 @@ async function verifyPaypalWebhook(event: unknown, headers: Headers, token: stri
   const response = await fetch(paypalApi() + "/v1/notifications/verify-webhook-signature", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      auth_algo: headers.get("paypal-auth-algo"),
-      cert_url: headers.get("paypal-cert-url"),
-      transmission_id: headers.get("paypal-transmission-id"),
-      transmission_sig: headers.get("paypal-transmission-sig"),
-      transmission_time: headers.get("paypal-transmission-time"),
-      webhook_id: webhookId,
-      webhook_event: event,
-    }),
+    body: paypalWebhookPostbackBody(rawEvent,headers,webhookId),
     signal: AbortSignal.timeout(12000),
   });
   if (!response.ok) throw Error("paypal_webhook_verification_unavailable");
@@ -228,9 +222,15 @@ async function empresiaCapture(event:Record<string,unknown>,token:string) {
   const captureId=resource.id;
   if(typeof providerOrder!=="string"||typeof captureId!=="string")return {status:"ignored"};
   const {data:tracked}=await admin.from("empresia_checkout_orders")
-    .select("id,amount_cents,paypal_order_id")
+    .select("id,amount_cents,paypal_order_id,seller_tenant_id")
     .eq("paypal_order_id",providerOrder).eq("kind","one_time").maybeSingle();
   if(!tracked)return {status:"not_tracked"};
+  const ownership=readEmpresiaPayPalScope({
+    EMPRESIA_PAYPAL_PLATFORM_TENANT_ID:env("EMPRESIA_PAYPAL_PLATFORM_TENANT_ID"),
+    EMPRESIA_PAYPAL_MERCHANT_ID:env("EMPRESIA_PAYPAL_MERCHANT_ID"),
+    PAYPAL_ENVIRONMENT:env("PAYPAL_ENVIRONMENT"),
+  });
+  requireEmpresiaPlatformTenant(ownership,tracked.seller_tenant_id);
   const response=await fetch(paypalApi()+"/v2/checkout/orders/"+encodeURIComponent(providerOrder),{
     headers:{Authorization:"Bearer "+token,Accept:"application/json"},
     signal:AbortSignal.timeout(12000)
@@ -238,6 +238,7 @@ async function empresiaCapture(event:Record<string,unknown>,token:string) {
   if(!response.ok)throw Error("empresia_order_lookup_failed");
   const order=await response.json();
   const unit=order.purchase_units?.[0];
+  requireEmpresiaPayee(ownership,unit?.payee);
   const matching=unit?.payments?.captures?.find((p:{id:string;status:string})=>p.id===captureId&&p.status==="COMPLETED");
   const amount=cents(unit?.amount?.value);
   if(order.id!==providerOrder||order.status!=="COMPLETED"
@@ -260,6 +261,12 @@ async function empresiaSubscriptionEvent(event:Record<string,unknown>,token:stri
     .select("id,offer_id,seller_tenant_id").eq("paypal_subscription_id",subscriptionId)
     .eq("kind","monthly").maybeSingle();
   if(!tracked)return {status:"not_tracked"};
+  const ownership=readEmpresiaPayPalScope({
+    EMPRESIA_PAYPAL_PLATFORM_TENANT_ID:env("EMPRESIA_PAYPAL_PLATFORM_TENANT_ID"),
+    EMPRESIA_PAYPAL_MERCHANT_ID:env("EMPRESIA_PAYPAL_MERCHANT_ID"),
+    PAYPAL_ENVIRONMENT:env("PAYPAL_ENVIRONMENT"),
+  });
+  requireEmpresiaPlatformTenant(ownership,tracked.seller_tenant_id);
   const paypalData=await paypalSubscription(subscriptionId,token);
   const {data:offer}=await admin.from("empresia_offers")
     .select("paypal_plan_id").eq("id",tracked.offer_id).single();
@@ -291,9 +298,15 @@ async function empresiaRecurringSale(event:Record<string,unknown>,token:string){
   if(typeof saleId!=="string"||!isPaypalSubscriptionId(subscriptionId))
     return {status:"ignored"};
   const {data:tracked}=await admin.from("empresia_checkout_orders")
-    .select("id,offer_id,amount_cents").eq("paypal_subscription_id",subscriptionId)
+    .select("id,offer_id,amount_cents,seller_tenant_id").eq("paypal_subscription_id",subscriptionId)
     .eq("kind","monthly").maybeSingle();
   if(!tracked)return {status:"not_tracked"};
+  const ownership=readEmpresiaPayPalScope({
+    EMPRESIA_PAYPAL_PLATFORM_TENANT_ID:env("EMPRESIA_PAYPAL_PLATFORM_TENANT_ID"),
+    EMPRESIA_PAYPAL_MERCHANT_ID:env("EMPRESIA_PAYPAL_MERCHANT_ID"),
+    PAYPAL_ENVIRONMENT:env("PAYPAL_ENVIRONMENT"),
+  });
+  requireEmpresiaPlatformTenant(ownership,tracked.seller_tenant_id);
   const [saleResponse,pp]=await Promise.all([
     fetch(paypalApi()+"/v1/payments/sale/"+encodeURIComponent(saleId),{
       headers:{Authorization:"Bearer "+token,Accept:"application/json"},
@@ -340,7 +353,7 @@ Deno.serve(async (req: Request) => {
     // Public webhook path: PayPal does not present a Supabase JWT.
     if (req.headers.has("paypal-transmission-id")) {
       const token = await paypalToken();
-      if (!await verifyPaypalWebhook(payload, req.headers, token))
+      if (!await verifyPaypalWebhook(raw, req.headers, token))
         return json({ error: "invalid_signature" }, 401);
       if (payload.event_type === "INVOICING.INVOICE.PAID") {
         const invoiceId = safeObject(payload.resource).id;

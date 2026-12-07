@@ -1,10 +1,10 @@
 import {createClient} from "npm:@supabase/supabase-js@2.116.0";
+import {readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee,empresiaPayPalReturnOrigin,isEmpresiaPayPalApprovalUrl,type EmpresiaPayPalScope} from "../_shared/empresia-paypal-scope.ts";
 
 const url=Deno.env.get("SUPABASE_URL")??"";
 const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const anonKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
-// Canonical authorized origin for PayPal checkout returns. Never trust a request Origin header.
-const origin="https://portal-empresia.vercel.app";
+// Return origins are selected only from audited deployment configuration; never from the request Origin header.
 const cors={
  "Access-Control-Allow-Origin":"*",
  "Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type",
@@ -58,7 +58,7 @@ type Offer={
  fulfillment:string;paypal_product_id:string|null
 };
 type Order={
- id:string;buyer_id:string;offer_id:string;kind:"one_time"|"monthly";
+ id:string;buyer_id:string;offer_id:string;seller_tenant_id:string;kind:"one_time"|"monthly";
  amount_cents:number;status:string;paypal_order_id:string|null;
  paypal_subscription_id:string|null;approval_url:string|null;
 };
@@ -72,12 +72,13 @@ const parseAmount=(s:unknown):number=>{
  const cents=Number(integer)*100+Number(decimal.padEnd(2,"0"));
  return Number.isSafeInteger(cents)?cents:NaN;
 };
-async function confirmOneTime(order:Order,token:string){
+async function confirmOneTime(order:Order,token:string,ownership:EmpresiaPayPalScope){
+ requireEmpresiaPlatformTenant(ownership,order.seller_tenant_id);
  if(!order.paypal_order_id)return {status:"not_created"};
  const pp=await paypal<{
   id:string;status:string;
   purchase_units?:Array<{
-   reference_id?:string;amount?:{currency_code:string;value:string};
+   reference_id?:string;amount?:{currency_code:string;value:string};payee?:{merchant_id?:string};
    payments?:{captures?:Array<{
     id:string;status:string;amount:{currency_code:string;value:string}
    }>}
@@ -86,6 +87,7 @@ async function confirmOneTime(order:Order,token:string){
  if(pp.id!==order.paypal_order_id||pp.status!=="COMPLETED")
   return {status:pp.status==="APPROVED"?"approved_not_captured":"awaiting_payment"};
  const unit=pp.purchase_units?.[0];
+ requireEmpresiaPayee(ownership,unit?.payee);
  const capture=unit?.payments?.captures?.find(c=>c.status==="COMPLETED");
  if(unit?.reference_id!==order.id
   ||unit?.amount?.currency_code!=="USD"
@@ -100,7 +102,8 @@ async function confirmOneTime(order:Order,token:string){
  if(error)throw Error("checkout_reconciliation_failed");
  return data;
 }
-async function confirmSubscription(order:Order,token:string){
+async function confirmSubscription(order:Order,token:string,ownership:EmpresiaPayPalScope){
+ requireEmpresiaPlatformTenant(ownership,order.seller_tenant_id);
  if(!order.paypal_subscription_id)return {status:"not_created"};
  const pp=await paypal<{id:string;status:string;plan_id:string;custom_id?:string}>(
   token,"/v1/billing/subscriptions/"+encodeURIComponent(order.paypal_subscription_id)
@@ -136,6 +139,13 @@ Deno.serve(async(req:Request)=>{
   if(!input||typeof input!=="object"||Array.isArray(input))
    return reply({error:"invalid_request"},400);
   const action=input.action;
+  // Fail closed: these server secrets bind the existing Empresia merchant
+  // and seller tenant. No request parameter may override their identity.
+  const ownership=readEmpresiaPayPalScope({
+   EMPRESIA_PAYPAL_PLATFORM_TENANT_ID:Deno.env.get("EMPRESIA_PAYPAL_PLATFORM_TENANT_ID"),
+   EMPRESIA_PAYPAL_MERCHANT_ID:Deno.env.get("EMPRESIA_PAYPAL_MERCHANT_ID"),
+   PAYPAL_ENVIRONMENT:Deno.env.get("PAYPAL_ENVIRONMENT"),
+  });
 
   if(action==="publish_plan"){
    // Only a platform owner can provision PayPal products and recurring plans.
@@ -246,8 +256,9 @@ Deno.serve(async(req:Request)=>{
     .gt("created_at",new Date(Date.now()-60000).toISOString()).limit(5);
    if((recent?.length??0)>=3)return reply({error:"too_many_attempts"},429);
 
-   const {data:seller}=await admin.from("tenants").select("id").eq("slug","eurevector").single();
+   const {data:seller}=await admin.from("tenants").select("id").eq("id",ownership.platformTenantId).single();
    if(!seller)throw Error("seller_not_configured");
+   requireEmpresiaPlatformTenant(ownership,seller.id);
    const {data:created,error:createError}=await admin.from("empresia_checkout_orders")
     .insert({
      seller_tenant_id:seller.id,offer_id:offer.id,buyer_id:buyer.id,
@@ -256,6 +267,9 @@ Deno.serve(async(req:Request)=>{
    if(createError||!created)throw Error("storage_error");
    const orderId=created.id as string;
    try{
+   const returnOrigin=empresiaPayPalReturnOrigin(ownership,{
+     EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN:Deno.env.get("EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN")
+   });
    const token=await paypalToken();
    let providerId:string|undefined,approval:string|undefined;
    if(offer.kind==="one_time"){
@@ -264,14 +278,15 @@ Deno.serve(async(req:Request)=>{
       intent:"CAPTURE",
       purchase_units:[{
        reference_id:orderId,custom_id:orderId,
+       payee:{merchant_id:ownership.merchantId},
        description:offer.title,
        amount:{currency_code:"USD",value:usd(offer.usd_price_cents)}
       }],
       payment_source:{paypal:{experience_context:{
        brand_name:"Empresia",
        user_action:"PAY_NOW",
-       return_url:origin+"/empresia/checkout?order="+orderId+"&paypal=approved",
-       cancel_url:origin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
+       return_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=approved",
+       cancel_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
       }}}
      },"empresia-once-"+orderId
     );
@@ -284,15 +299,15 @@ Deno.serve(async(req:Request)=>{
       application_context:{
        brand_name:"Empresia",
        user_action:"SUBSCRIBE_NOW",
-       return_url:origin+"/empresia/checkout?order="+orderId+"&paypal=approved",
-       cancel_url:origin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
+       return_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=approved",
+       cancel_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
       }
      },"empresia-monthly-"+orderId
     );
     providerId=pp.id;
     approval=pp.links?.find(link=>link.rel==="approve")?.href;
    }
-   if(!providerId||!approval||!approval.startsWith("https://www.paypal.com/")){
+   if(!providerId||!isEmpresiaPayPalApprovalUrl(ownership,approval)){
     throw Error("provider_order_invalid");
    }
    const write=offer.kind==="one_time"
@@ -317,6 +332,7 @@ Deno.serve(async(req:Request)=>{
     .select("*").eq("id",input.order_id).eq("buyer_id",buyer.id).maybeSingle();
    if(!raw)return reply({error:"order_not_found"},404);
    const order=raw as Order;
+   requireEmpresiaPlatformTenant(ownership,order.seller_tenant_id);
    if(action==="cancel_subscription"){
      if(order.kind!=="monthly"||!order.paypal_subscription_id)
        return reply({error:"not_a_subscription"},422);
@@ -351,16 +367,17 @@ Deno.serve(async(req:Request)=>{
      return reply({status:order.status,order_id:order.id});
    const token=await paypalToken();
    if(order.kind==="monthly"){
-    const result=await confirmSubscription(order,token);
+    const result=await confirmSubscription(order,token,ownership);
     return reply({status:result?.status??"unverified",order_id:order.id});
    }
    if(!order.paypal_order_id)return reply({error:"missing_paypal_order"},409);
    if(action==="capture"){
     const current=await paypal<{id:string;status:string;purchase_units?:Array<{
-       reference_id?:string;amount?:{currency_code:string;value:string}
+       reference_id?:string;amount?:{currency_code:string;value:string};payee?:{merchant_id?:string}
      }>}>(
       token,"/v2/checkout/orders/"+encodeURIComponent(order.paypal_order_id)
     );
+    requireEmpresiaPayee(ownership,current.purchase_units?.[0]?.payee);
     if(current.id!==order.paypal_order_id
        ||current.purchase_units?.[0]?.reference_id!==order.id
        ||current.purchase_units?.[0]?.amount?.currency_code!=="USD"
@@ -374,7 +391,7 @@ Deno.serve(async(req:Request)=>{
       return reply({status:"awaiting_payment",order_id:order.id});
     }
    }
-   const result=await confirmOneTime(order,token);
+   const result=await confirmOneTime(order,token,ownership);
    return reply({status:result?.status??"awaiting_payment",order_id:order.id});
   }
   return reply({error:"unsupported_action"},400);
