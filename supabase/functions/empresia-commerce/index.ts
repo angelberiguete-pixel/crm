@@ -1,11 +1,10 @@
 import {createClient} from "npm:@supabase/supabase-js@2.116.0";
-import {readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee,type EmpresiaPayPalScope} from "../_shared/empresia-paypal-scope.ts";
+import {readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee,empresiaPayPalReturnOrigin,isEmpresiaPayPalApprovalUrl,type EmpresiaPayPalScope} from "../_shared/empresia-paypal-scope.ts";
 
 const url=Deno.env.get("SUPABASE_URL")??"";
 const serviceKey=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"";
 const anonKey=Deno.env.get("SUPABASE_ANON_KEY")??"";
-// Canonical authorized origin for PayPal checkout returns. Never trust a request Origin header.
-const origin="https://portal-empresia.vercel.app";
+// Return origins are selected only from audited deployment configuration; never from the request Origin header.
 const cors={
  "Access-Control-Allow-Origin":"*",
  "Access-Control-Allow-Headers":"authorization, apikey, x-client-info, content-type",
@@ -268,6 +267,9 @@ Deno.serve(async(req:Request)=>{
    if(createError||!created)throw Error("storage_error");
    const orderId=created.id as string;
    try{
+   const returnOrigin=empresiaPayPalReturnOrigin(ownership,{
+     EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN:Deno.env.get("EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN")
+   });
    const token=await paypalToken();
    let providerId:string|undefined,approval:string|undefined;
    if(offer.kind==="one_time"){
@@ -283,8 +285,8 @@ Deno.serve(async(req:Request)=>{
       payment_source:{paypal:{experience_context:{
        brand_name:"Empresia",
        user_action:"PAY_NOW",
-       return_url:origin+"/empresia/checkout?order="+orderId+"&paypal=approved",
-       cancel_url:origin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
+       return_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=approved",
+       cancel_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
       }}}
      },"empresia-once-"+orderId
     );
@@ -297,15 +299,15 @@ Deno.serve(async(req:Request)=>{
       application_context:{
        brand_name:"Empresia",
        user_action:"SUBSCRIBE_NOW",
-       return_url:origin+"/empresia/checkout?order="+orderId+"&paypal=approved",
-       cancel_url:origin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
+       return_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=approved",
+       cancel_url:returnOrigin+"/empresia/checkout?order="+orderId+"&paypal=cancelled"
       }
      },"empresia-monthly-"+orderId
     );
     providerId=pp.id;
     approval=pp.links?.find(link=>link.rel==="approve")?.href;
    }
-   if(!providerId||!approval||!approval.startsWith("https://www.paypal.com/")){
+   if(!providerId||!isEmpresiaPayPalApprovalUrl(ownership,approval)){
     throw Error("provider_order_invalid");
    }
    const write=offer.kind==="one_time"
