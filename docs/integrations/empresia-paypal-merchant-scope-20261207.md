@@ -34,6 +34,19 @@ PayPal merchant ID must be copied and verified in the PayPal developer Sandbox *
 7. Verify seller/tenant separation: a customer tenant's own sales cannot go through the platform PayPal merchant. The secondary `validateEmpresiaPlatformInvoice` function is a reusable pure guard, but the *current public Empresia offer checkout does not create a pre-existing billing_invoices row before PayPal*: its primary protection is the verified seller/order boundary. Do not claim the invoice guard is wired to an obsolete billing route.
 8. Only after confirmed E2E, staging RLS, merchant match, webhook/idempotency and refund handling, consider a separate explicit authorization for production rollout. This PR is **not** that authorization.
 
+## Sandbox callback and executable preflight
+The checkout now uses `EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN` for PayPal Sandbox and rejects a callback pointing to the public Empresia portal. The buyer UI accepts sandbox authorization URLs only outside the production hostname; the backend only accepts the exact PayPal host for its current mode.
+
+An opt-in, **read-only** external Sandbox preflight script has been added:
+```sh
+# Run only in a dedicated QA environment with secrets injected securely.
+PAYPAL_SANDBOX_PREFLIGHT_ENABLED=true PAYPAL_ENVIRONMENT=sandbox \
+  node scripts/paypal-sandbox-preflight.mjs
+```
+Expected secure environment keys: `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET`, `PAYPAL_WEBHOOK_ID`, `EMPRESIA_PAYPAL_PLATFORM_TENANT_ID`, `EMPRESIA_PAYPAL_MERCHANT_ID`, `EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN`, `PAYPAL_SANDBOX_SUPABASE_URL`. They MUST reference Sandbox and a non-production Supabase QA deployment. The script exchanges an OAuth token with **PayPal Sandbox** and reads the configured webhook, checking its QA URL and subscribed event types. It **creates no order, no subscription, no capture and no charge**. It reports merchant/payee and payment completion as unverified until a real buyer Sandbox test follows.
+
+`tests/paypal-sandbox-preflight.test.mjs` mocks this procedure and explicitly rejects production URLs and live mode. This mocked test is not evidence of a real PayPal API call.
+
 ## Real Sandbox proof status
 **NOT EXECUTED** as of 2026-12-07. No verified PayPal Sandbox API credentials, webhook and isolated QA deployment were available in the inspected connected surfaces. Local/CI tests use synthetic data; they are not evidence that PayPal accepted a payment.
 
