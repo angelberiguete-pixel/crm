@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.116.0";
 import {readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee} from "../_shared/empresia-paypal-scope.ts";
+import {paypalWebhookPostbackBody} from "../_shared/paypal-webhook-raw.ts";
 
 /**
  * PayPal invoice reconciliation for Family Power (and other tracked tenants).
@@ -105,7 +106,7 @@ async function reconcile(invoiceId: string, token: string) {
   return result.data;
 }
 
-async function verifyPaypalWebhook(event: unknown, headers: Headers, token: string): Promise<boolean> {
+async function verifyPaypalWebhook(rawEvent: string, headers: Headers, token: string): Promise<boolean> {
   const webhookId = env("PAYPAL_WEBHOOK_ID");
   if (!webhookId) throw Error("paypal_webhook_id_missing");
   const fields = [
@@ -116,15 +117,7 @@ async function verifyPaypalWebhook(event: unknown, headers: Headers, token: stri
   const response = await fetch(paypalApi() + "/v1/notifications/verify-webhook-signature", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      auth_algo: headers.get("paypal-auth-algo"),
-      cert_url: headers.get("paypal-cert-url"),
-      transmission_id: headers.get("paypal-transmission-id"),
-      transmission_sig: headers.get("paypal-transmission-sig"),
-      transmission_time: headers.get("paypal-transmission-time"),
-      webhook_id: webhookId,
-      webhook_event: event,
-    }),
+    body: paypalWebhookPostbackBody(rawEvent,headers,webhookId),
     signal: AbortSignal.timeout(12000),
   });
   if (!response.ok) throw Error("paypal_webhook_verification_unavailable");
@@ -360,7 +353,7 @@ Deno.serve(async (req: Request) => {
     // Public webhook path: PayPal does not present a Supabase JWT.
     if (req.headers.has("paypal-transmission-id")) {
       const token = await paypalToken();
-      if (!await verifyPaypalWebhook(payload, req.headers, token))
+      if (!await verifyPaypalWebhook(raw, req.headers, token))
         return json({ error: "invalid_signature" }, 401);
       if (payload.event_type === "INVOICING.INVOICE.PAID") {
         const invoiceId = safeObject(payload.resource).id;
