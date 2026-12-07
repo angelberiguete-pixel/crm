@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
   readEmpresiaPayPalScope,requireEmpresiaPlatformTenant,requireEmpresiaPayee,
-  validateEmpresiaPlatformInvoice
+  validateEmpresiaPlatformInvoice,empresiaPayPalReturnOrigin,isEmpresiaPayPalApprovalUrl
 } from "../supabase/functions/_shared/empresia-paypal-scope.ts";
 
 const tenant="a2f3cdb1-e4ec-4002-b9d4-a7867d733a1f";
@@ -54,4 +54,26 @@ test("platform invoice requires exact subscription binding, attested issuer and 
   for(const changes of invalid)
     assert.throws(()=>validateEmpresiaPlatformInvoice({scope,invoice:{...invoice,...changes},subscription}));
   assert.throws(()=>validateEmpresiaPlatformInvoice({scope,invoice,subscription:{...subscription,tenant_id:foreign}}));
+});
+
+test("sandbox redirects cannot return to the production Empresia portal",()=>{
+  const staging="https://empresia-qa.example.org";
+  assert.equal(empresiaPayPalReturnOrigin(scope,{
+    EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN:staging
+  }),staging);
+  for(const url of ["","http://localhost:3000","https://portal-empresia.vercel.app",
+    "https://user:password@empresia-qa.example.org","https://empresia-qa.example.org/path"])
+    assert.throws(()=>empresiaPayPalReturnOrigin(scope,{
+      EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN:url
+    }),/qa_origin_required/);
+  assert.equal(empresiaPayPalReturnOrigin({...scope,environment:"live"},{}),
+    "https://portal-empresia.vercel.app");
+});
+test("sandbox approval links are restricted to the real PayPal sandbox host",()=>{
+  assert.equal(isEmpresiaPayPalApprovalUrl(scope,"https://www.sandbox.paypal.com/checkoutnow?token=123"),true);
+  assert.equal(isEmpresiaPayPalApprovalUrl(scope,"https://www.paypal.com/checkoutnow?token=123"),false);
+  for(const v of ["http://www.sandbox.paypal.com","https://www.sandbox.paypal.com.evil.com",null])
+    assert.equal(isEmpresiaPayPalApprovalUrl(scope,v),false);
+  assert.equal(isEmpresiaPayPalApprovalUrl({...scope,environment:"live"},
+    "https://www.paypal.com/checkoutnow?token=123"),true);
 });
