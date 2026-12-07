@@ -7,6 +7,9 @@ on:
       - 'components/eurevector-console.tsx'
       - 'supabase/functions/empresia-commerce/**'
       - 'supabase/functions/paypal-billing/**'
+      - 'supabase/functions/_shared/empresia-paypal-scope.ts'
+      - 'tests/empresia-paypal-scope.test.mjs'
+      - 'tests/empresia-paypal-merchant-routing.test.mjs'
       - 'supabase/migrations/20261109050000_empresia_commercial_checkout.sql'
       - 'supabase/migrations/20261109053000_empresia_checkout_hardening.sql'
       - 'tests/empresia-commerce.test.mjs'
@@ -21,6 +24,9 @@ on:
       - 'components/eurevector-console.tsx'
       - 'supabase/functions/empresia-commerce/**'
       - 'supabase/functions/paypal-billing/**'
+      - 'supabase/functions/_shared/empresia-paypal-scope.ts'
+      - 'tests/empresia-paypal-scope.test.mjs'
+      - 'tests/empresia-paypal-merchant-routing.test.mjs'
       - 'supabase/migrations/20261109050000_empresia_commercial_checkout.sql'
       - 'supabase/migrations/20261109053000_empresia_checkout_hardening.sql'
       - 'tests/empresia-commerce.test.mjs'
@@ -37,5 +43,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: node --test tests/empresia-commerce.test.mjs tests/empresia-live-plans.test.mjs
+      - run: node --test tests/empresia-commerce.test.mjs tests/empresia-live-plans.test.mjs tests/empresia-paypal-scope.test.mjs tests/empresia-paypal-merchant-routing.test.mjs
       - run: npm run build
