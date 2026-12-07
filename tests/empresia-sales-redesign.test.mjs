@@ -36,11 +36,15 @@ test("each public plan has a guarded PayPal recurring checkout with exact USD pr
  assert.match(c,/Suscripción PayPal en preparación/);
  assert.doesNotMatch(c,/ncp\/payment|PLB-|www\.paypal\.com\/ncp/);
 });
-test("the recurring PayPal return uses a single canonical Empresia domain",()=>{
+test("PayPal live return remains canonical but Sandbox returns use isolated QA origin",()=>{
  const edge=read("supabase/functions/empresia-commerce/index.ts");
- assert.match(edge,/const origin="https:\/\/portal-empresia\.vercel\.app";/);
- assert.match(edge,/return_url:origin\+"/);
- assert.match(edge,/cancel_url:origin\+"/);
+ const guard=read("supabase/functions/_shared/empresia-paypal-scope.ts");
+ assert.match(guard,/const LIVE_RETURN_ORIGIN="https:\/\/portal-empresia\.vercel\.app"/);
+ assert.match(guard,/parsed\.origin===LIVE_RETURN_ORIGIN/);
+ assert.match(edge,/empresiaPayPalReturnOrigin\(ownership/);
+ assert.match(edge,/return_url:returnOrigin\+"/);
+ assert.match(edge,/cancel_url:returnOrigin\+"/);
+ assert.match(edge,/isEmpresiaPayPalApprovalUrl\(ownership,approval\)/);
  assert.doesNotMatch(edge,/https:\/\/crm-look\.vercel\.app/);
 });
 test("all /empresia pages have the same visual scope and official logos",()=>{
