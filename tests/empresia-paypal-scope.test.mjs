@@ -33,6 +33,12 @@ test("PayPal payee is confirmed by provider, not the logged-in payer",()=>{
 });
 test("platform invoice requires exact subscription binding, attested issuer and unpaid USD",()=>{
   assert.equal(validateEmpresiaPlatformInvoice({scope,invoice,subscription}),true);
+  // A client tenant can owe Empresia a platform subscription; the invoice
+  // belongs to that client, while the seller scope is checked separately.
+  assert.equal(validateEmpresiaPlatformInvoice({
+    scope,invoice:{...invoice,tenant_id:foreign},
+    subscription:{...subscription,tenant_id:foreign}
+  }),true);
   const invalid=[
     {tenant_id:foreign},
     {subscription_id:null},
