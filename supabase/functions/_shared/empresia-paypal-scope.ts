@@ -52,7 +52,11 @@ export function validateEmpresiaPlatformInvoice(input:{
   subscription:{id:unknown;tenant_id:unknown}|null;
 }):boolean{
   const {scope,invoice,subscription}=input;
-  requireEmpresiaPlatformTenant(scope,invoice.tenant_id);
+  // Platform subscription invoices are attached to the *customer* tenant,
+  // not necessarily to Empresia's seller tenant. Match the subscription's
+  // customer tenant; seller routing is checked independently at checkout.
+  if(typeof invoice.tenant_id!=="string"||!uuid.test(invoice.tenant_id))
+    throw new Error("empresia_paypal_invalid_invoice_tenant");
   if(typeof invoice.subscription_id!=="string"||!uuid.test(invoice.subscription_id)||
      !subscription||subscription.id!==invoice.subscription_id||
      subscription.tenant_id!==invoice.tenant_id)
