@@ -76,3 +76,32 @@ export function validateEmpresiaPlatformInvoice(input:{
   // Metadata is a secondary check; write permissions must be service-only.
   return true;
 }
+
+const LIVE_RETURN_ORIGIN="https://portal-empresia.vercel.app";
+
+export function empresiaPayPalReturnOrigin(
+  scope:EmpresiaPayPalScope,env:Record<string,string|undefined>
+):string{
+  if(scope.environment==="live")return LIVE_RETURN_ORIGIN;
+  const raw=env.EMPRESIA_PAYPAL_SANDBOX_RETURN_ORIGIN??"";
+  let parsed:URL;
+  try{parsed=new URL(raw)}catch{throw new Error("empresia_paypal_qa_origin_required");}
+  if(parsed.protocol!=="https:"||!parsed.hostname||parsed.username||parsed.password||
+     parsed.origin===LIVE_RETURN_ORIGIN||parsed.port||
+     parsed.search||parsed.hash||parsed.pathname!=="/")
+    throw new Error("empresia_paypal_qa_origin_required");
+  return parsed.origin;
+}
+
+export function isEmpresiaPayPalApprovalUrl(
+  scope:EmpresiaPayPalScope,href:unknown
+):href is string{
+  if(typeof href!=="string")return false;
+  try{
+    const u=new URL(href);
+    const expectedHost=scope.environment==="sandbox"
+      ?"www.sandbox.paypal.com":"www.paypal.com";
+    return u.protocol==="https:"&&u.hostname===expectedHost&&
+      !u.username&&!u.password&&!u.port;
+  }catch{return false;}
+}
