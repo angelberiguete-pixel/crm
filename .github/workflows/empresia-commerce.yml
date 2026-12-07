@@ -51,5 +51,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: node --test tests/empresia-commerce.test.mjs tests/empresia-live-plans.test.mjs tests/empresia-paypal-scope.test.mjs tests/empresia-paypal-merchant-routing.test.mjs
+      - run: node --experimental-strip-types --test tests/empresia-commerce.test.mjs tests/empresia-live-plans.test.mjs tests/empresia-paypal-scope.test.mjs tests/empresia-paypal-merchant-routing.test.mjs
       - run: npm run build
