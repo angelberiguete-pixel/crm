@@ -6,6 +6,7 @@ import { ArrowLeft, Building2, CircleAlert, Gauge, Inbox, RefreshCw, Search, Tar
 import { supabase } from "@/lib/supabase";
 import { useActiveTenant } from "@/components/tenant-context";
 import styles from "@/components/crm-inbox-mobile.module.css";
+import FamilyPowerInboxCatalog from "@/components/family-power-inbox-catalog";
 
 type Channel = { id: string; provider: string; name: string; status: string };
 type Assignee = { user_id: string; display_name: string; team_role: string };
@@ -227,6 +228,7 @@ export default function OmnichannelInbox() {
               <small className={`muted ${styles.messageMeta}`}>{when.format(new Date(msg.sent_at??msg.created_at))} · {messageStatusLabel[msg.status]??msg.status}{msg.read_at?" · leído":msg.delivered_at?" · entregado":""}</small>
             </div>)}
           </div>
+          {activeTenant?.tenant_slug==="family-power"&&tenantId&&channel&&!messagesLoading&&<FamilyPowerInboxCatalog key={tenantId+":"+selected.id} tenantId={tenantId} channelName={channelLabel[channel.provider]??channel.provider} connected={channel.status==="connected"} inboundBody={[...messages].reverse().find(m=>m.conversation_id===selected.id&&m.direction==="inbound"&&m.message_type==="text")?.body??""}/>}
           {channel?.provider==="whatsapp"&&<div className="stack gap-8" style={{marginTop:16}}>
             <label htmlFor="ycloud-reply-text"><strong>Responder desde el CRM · YCloud</strong></label>
             <textarea id="ycloud-reply-text" aria-label="Respuesta de WhatsApp"
