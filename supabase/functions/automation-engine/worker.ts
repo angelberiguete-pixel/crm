@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {processFamilyPowerCatalogInbound} from "./family-power-catalog-worker.ts";
 
 export type EventRow = {
   id: string; tenant_id: string; event_type: string; entity_type: string | null; entity_id: string | null;
@@ -88,7 +89,7 @@ async function executeNode(db: SupabaseClient, node: Node, event: EventRow, runI
   throw new Error("unsupported_action_type");
 }
 
-export async function processAutomationEvents(db: SupabaseClient, events: EventRow[]): Promise<Summary[]> {
+export async function processAutomationEvents(db: SupabaseClient, events: EventRow[],catalogConfig?:{enabled:boolean;apiKey:string}): Promise<Summary[]> {
   const summary: Summary[] = [];
   for (const event of events) {
     let processed = 0;
@@ -106,6 +107,10 @@ export async function processAutomationEvents(db: SupabaseClient, events: EventR
       const rules = await query;
       check(rules);
       const failures: string[] = [];
+      if(catalogConfig?.enabled && event.mode==="live" && event.event_type==="message_received"){
+        try {const catalog=await processFamilyPowerCatalogInbound(db,event,catalogConfig);if(catalog.status==="accepted"||catalog.status==="duplicate")processed++;else if(catalog.status==="unconfirmed")failures.push("catalog_delivery_unconfirmed_review_before_retry");}
+        catch {failures.push("catalog_delivery_unavailable_review_before_retry");}
+      }
       for (const rule of (rules.data ?? []) as Rule[]) {
         const idempotency = `${event.id}:${rule.id}`;
         const existing = await db.from("automation_runs").select("id,status,context,error_message,retry_count").eq("tenant_id", event.tenant_id).eq("idempotency_key", idempotency).maybeSingle();
@@ -125,7 +130,7 @@ export async function processAutomationEvents(db: SupabaseClient, events: EventR
         let runId = existing.data?.id as string | undefined;
         if (!runId) {
           const insert = await db.from("automation_runs").insert({ tenant_id: event.tenant_id, rule_id: rule.id, trigger_event: event.event_type, entity_type: event.entity_type, entity_id: event.entity_id, status: "running", idempotency_key: idempotency, context: { event_id: event.id, event: event.payload, mode: event.mode, flow_version: version, execution_contract: "safe-v2" }, started_at: new Date().toISOString() }).select("id").single();
-          check(insert); runId = insert.data.id;
+          check(insert); if(!insert.data?.id)throw new Error("automation_run_reservation_missing"); runId = insert.data.id;
         } else {
           check(await db.from("automation_runs").update({ status: "running", retry_count: Number(existing.data?.retry_count ?? 0) + 1, error_message: null, finished_at: null }).eq("tenant_id", event.tenant_id).eq("id", runId));
         }

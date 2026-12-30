@@ -6,6 +6,7 @@ import { ArrowLeft, Building2, CircleAlert, Gauge, Inbox, RefreshCw, Search, Tar
 import { supabase } from "@/lib/supabase";
 import { useActiveTenant } from "@/components/tenant-context";
 import styles from "@/components/crm-inbox-mobile.module.css";
+import FamilyPowerInboxCatalog from "@/components/family-power-inbox-catalog";
 
 type Channel = { id: string; provider: string; name: string; status: string };
 type Assignee = { user_id: string; display_name: string; team_role: string };
@@ -222,11 +223,12 @@ export default function OmnichannelInbox() {
           <div className={`stack gap-8 ${styles.messageArea}`} aria-label="Historial de la conversación">
             {messagesLoading?<div className="loading" role="status">Cargando mensajes…</div>:messages.length===0&&<div className="empty"><strong>Sin mensajes todavía</strong><div>La conversación existe, pero aún no tiene historial registrado.</div></div>}
             {!messagesLoading&&messages.map(msg=><div key={msg.id} className={`card ${styles.messageBubble} ${msg.direction==="outbound"?styles.outgoingBubble:""}`}>
-              <div className="eyebrow">{msg.direction==="outbound"?"Equipo":"Contacto"} · {messageTypeLabel[msg.message_type]??msg.message_type}</div>
+              <div className="eyebrow">{msg.direction==="internal"?"Nota interna":msg.direction==="outbound"?"Equipo":"Contacto"} · {messageTypeLabel[msg.message_type]??msg.message_type}</div>
               <div>{msg.body||"[Mensaje sin texto]"}</div>
               <small className={`muted ${styles.messageMeta}`}>{when.format(new Date(msg.sent_at??msg.created_at))} · {messageStatusLabel[msg.status]??msg.status}{msg.read_at?" · leído":msg.delivered_at?" · entregado":""}</small>
             </div>)}
           </div>
+          {activeTenant?.tenant_slug==="family-power"&&tenantId&&channel&&!messagesLoading&&<FamilyPowerInboxCatalog key={tenantId+":"+selected.id} tenantId={tenantId} channelName={channelLabel[channel.provider]??channel.provider} connected={channel.status==="connected"} inboundBody={[...messages].reverse().find(m=>m.conversation_id===selected.id&&m.direction==="inbound"&&m.message_type==="text")?.body??""}/>}
           {channel?.provider==="whatsapp"&&<div className="stack gap-8" style={{marginTop:16}}>
             <label htmlFor="ycloud-reply-text"><strong>Responder desde el CRM · YCloud</strong></label>
             <textarea id="ycloud-reply-text" aria-label="Respuesta de WhatsApp"

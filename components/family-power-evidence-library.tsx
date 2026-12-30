@@ -40,7 +40,7 @@ export default function FamilyPowerEvidenceLibrary(){
  },[allowed,tenant?.tenant_id]);
  if(!allowed)return null;
  return <section className="card stack gap-12" aria-label="Fotografías y documentos de Family Power">
-  <header className="topbar"><div><h2>Fotografías y fichas</h2><small className="muted">Referencias por verificar</small></div>
+  <header className="topbar"><div><h2>Fuentes históricas de fotografías y fichas</h2><small className="muted">Referencias por verificar · versiones anteriores, no usar para entrega comercial</small></div>
   <a className="button small" target="_blank" rel="noopener noreferrer" href={photoFolder}>Drive</a></header>
   {loading&&<p role="status">Cargando archivos…</p>}
   {error&&<div className="notice" role="alert">{error}</div>}
@@ -57,7 +57,7 @@ export default function FamilyPowerEvidenceLibrary(){
     {library.documents.map(p=><button type="button" className="family-evidence-tile" key={p.filename}
      aria-pressed={selected?.filename===p.filename} onClick={()=>setSelected(p)}>
       <span className="family-evidence-photo"><FileText size={42}/></span>
-      <span>Ficha V5 · Revisión técnica</span>
+      <span>Ficha histórica V5 · Revisión técnica</span>
       <small>Datos por verificar con Family Power</small>
     </button>)}
    </div>

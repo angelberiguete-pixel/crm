@@ -25,7 +25,7 @@ jobs:
       - name: Empresia platform dashboard responsive and owner routing contracts
         run: node --test tests/empresia-platform-responsive.test.mjs
       - name: Automation execution regression tests
-        run: node --experimental-strip-types --test tests/automation-worker.test.mjs
+        run: node --experimental-strip-types --test tests/automation-worker.test.mjs tests/family-power-catalog-delivery.test.mjs tests/family-power-ycloud-media-worker.test.mjs
       - name: CRM frontend secrets, tenant isolation and webhook safety regressions
         run: node --experimental-strip-types --test tests/crm-frontend-guards.test.mjs tests/automation-webhook-validation.test.mjs
       - name: Atomic CRM contact vCard export regression tests
@@ -47,7 +47,7 @@ jobs:
       - name: Family Power voice adapter normalization and non-activation safety
         run: node --experimental-strip-types --test tests/voice-call-contract.test.mjs tests/family-power-voice-webhook.test.mjs
       - name: Automation worker typecheck
-        run: npx tsc --noEmit --target ES2022 --module preserve --moduleResolution bundler --skipLibCheck supabase/functions/automation-engine/worker.ts
+        run: npx tsc --noEmit --target ES2022 --module preserve --moduleResolution bundler --skipLibCheck --allowImportingTsExtensions supabase/functions/automation-engine/worker.ts
       - name: Branding and tenant portal regression tests
         run: node --experimental-strip-types --test tests/official-brand-and-portals.test.mjs
       - name: Tenant-safe loading and Family Power identity across modules

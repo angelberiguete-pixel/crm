@@ -7,6 +7,7 @@ import {supabase} from "@/lib/supabase";
 import {useActiveTenant} from "@/components/tenant-context";
 import {safeTenantAsset} from "@/lib/tenant-brand";
 import FamilyPowerEvidenceLibrary from "@/components/family-power-evidence-library";
+import FamilyPowerCatalogAttachments from "@/components/family-power-catalog-attachments";
 
 type Product={
  id:string;sku:string;name:string;description:string|null;status:string;
@@ -80,7 +81,12 @@ export default function FamilyPowerProductCatalog({tenantId}:{tenantId:string}){
   try{
    const currentUser=await supabase.auth.getUser();
    if(currentUser.error||!currentUser.data.user)throw Error("auth");
-   const meta={...(current.metadata??{}),brand:edit.brand.trim(),model:edit.model.trim(),
+   const sameSheet=label(current.metadata?.technical_sheet_url??current.metadata?.spec_sheet_url)===edit.sheetUrl.trim();
+   const sameImage=label(current.metadata?.image_url??current.metadata?.photo_url)===edit.imageUrl.trim();
+   const meta={...(current.metadata??{}),
+    ...(!sameSheet?{technical_sheet_file_id:null,technical_sheet_sha256:null,technical_sheet_review_status:"pending_product_specification_confirmation",automatic_delivery_enabled:false}:{}),
+    ...(!sameImage?{image_file_id:null,image_sha256:null,photo_model_match_status:"pending_owner_confirmation",automatic_delivery_enabled:false}:{}),
+    brand:edit.brand.trim(),model:edit.model.trim(),
     category:edit.category.trim(),image_url:image,technical_sheet_url:sheet,
     verification_status:edit.certified?"approved":"pending",
     verified_by:edit.certified?currentUser.data.user.id:null,
@@ -156,7 +162,8 @@ export default function FamilyPowerProductCatalog({tenantId}:{tenantId:string}){
       <div className="family-product-info">
        <strong>{p.name}</strong>
        <span className="muted">{[label(meta.brand),label(meta.model)].filter(Boolean).join(" · ")||p.sku}</span>
-       <small>{label(meta.category)||"Sin categoría"} · {approved?"Verificado":"Por verificar"}</small>
+       <small>{label(meta.category)||"Sin categoría"} · {approved?"Verificado":"Por verificar"}{label(meta.technical_sheet_version)? " · Ficha "+label(meta.technical_sheet_version):""}</small>
+       {meta.photo_kind==="illustrative"&&<small>Gabinete ilustrativo</small>}
        <div className="top-actions" style={{gap:8}}>
         <button type="button" className="button small" onClick={()=>setSelected(p.id)}>Ver</button>
         {pdf&&<a className="button small" href={pdf} target="_blank" rel="noopener noreferrer"><FileText size={14}/> Ficha</a>}
@@ -176,6 +183,7 @@ export default function FamilyPowerProductCatalog({tenantId}:{tenantId:string}){
    <p><ShieldCheck size={16}/> {chosen.status==="active"&&chosen.metadata?.verification_status==="approved"?"Verificado":"Pendiente de validación"}</p>
    {chosen.status==="active"&&chosen.metadata?.verification_status==="approved"&&Number(chosen.sale_price)>0&&<strong>{currency.format(chosen.sale_price)}</strong>}
    {safeTenantAsset(chosen.metadata?.technical_sheet_url??chosen.metadata?.spec_sheet_url)&&<a className="button" href={safeTenantAsset(chosen.metadata?.technical_sheet_url??chosen.metadata?.spec_sheet_url)??"#"} target="_blank" rel="noopener noreferrer">Ver ficha técnica</a>}
+   <FamilyPowerCatalogAttachments key={chosen.id} product={{...chosen,tenant_id:tenantId}} admin={admin} onUpdated={()=>setRefresh(v=>v+1)}/>
    {admin&&<form className="stack gap-12" onSubmit={saveProduct}>
     <h3>Ficha y validación</h3>
     <div className="form-grid">

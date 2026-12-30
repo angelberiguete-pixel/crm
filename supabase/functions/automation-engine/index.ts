@@ -21,6 +21,7 @@ Deno.serve(async(req)=>{
   if(claimed.error)return json({ok:false,error:"claim_failed",detail:claimed.error.message},500);
 
   const events=(claimed.data??[]) as EventRow[];
-  const summary=await processAutomationEvents(db,events);
+  // Independent catalog opt-in, off by default; the YCloud global send gate also applies.
+  const summary=await processAutomationEvents(db,events,{enabled:Deno.env.get("FAMILY_POWER_CATALOG_AUTOMATION_ENABLED")==="true"&&Deno.env.get("YCLOUD_OUTBOUND_ENABLED")==="true",apiKey:Deno.env.get("YCLOUD_API_KEY")??""});
   return json({ok:true,claimed:events.length,events:summary});
 });
