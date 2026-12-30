@@ -42,7 +42,7 @@ export function resolveCatalogRequest(message:string,products:readonly CatalogPr
   return {kind:"catalog",products:selected,assets:[...(sheet?["sheet" as const]:[]),...(photo?["photo" as const]:[])]};
 }
 
-export type CatalogAttachment = {productId:string;version:string;kind:CatalogKind;file:ReadyCatalogAsset};
+export type CatalogAttachment = {productId:string;version:string;kind:CatalogKind;sha256:string;file:ReadyCatalogAsset};
 type TrustedConversation = {
   tenantId:string; tenantSlug:string; conversationId:string; inboundMessageId:string;
   direction:"inbound"|"outbound"; channelId:string; inboundChannelId:string;
@@ -73,12 +73,14 @@ export function planCatalogDelivery(ctx:TrustedConversation,request:CatalogReque
       return block("product_not_released");
     for(const kind of request.assets){
       const id=kind==="sheet"?m.technical_sheet_file_id:m.image_file_id;
+      const sha256=kind==="sheet"?m.technical_sheet_sha256:m.image_sha256;
+      if(typeof sha256!=="string"||!(/^[a-f0-9]{64}$/).test(sha256))return block("asset_hash_missing");
       const match=files.filter(f=>f.id===id&&f.tenant_id===ctx.tenantId&&f.status==="ready"&&
         f.object_path.startsWith(ctx.tenantId+"/"+f.id+".")&&f.byte_size>0&&f.byte_size<=10*1024*1024&&
         (kind==="sheet"?f.mime_type==="application/pdf":f.mime_type==="image/jpeg"||f.mime_type==="image/png"));
       if(match.length!==1)return block("asset_not_ready");
       if(kind==="photo"&&m.photo_model_match_status!=="approved")return block("photo_not_released");
-      attachments.push({productId:product.id,version:m.technical_sheet_version,kind,file:match[0]});
+      attachments.push({productId:product.id,version:m.technical_sheet_version,kind,sha256,file:match[0]});
     }
   }
   if(!attachments.length)return block("no_attachments");

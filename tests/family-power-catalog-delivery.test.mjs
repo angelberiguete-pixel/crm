@@ -6,7 +6,7 @@ const powers=[1.2,1.5,2.5,3.6,5.6];
 const products=powers.map(kw=>({id:"p"+kw,tenant_id:t,name:"Inversor "+kw+" kW",sku:"SKU"+kw,status:"inactive",metadata:{
  category:"Inversores",nominal_power_kw_declared:kw,technical_sheet_version:"V05",
  technical_sheet_review_status:"approved",automatic_delivery_enabled:true,
- technical_sheet_file_id:"pdf"+kw,image_file_id:"jpg"+kw,photo_model_match_status:"approved"}}));
+ technical_sheet_file_id:"pdf"+kw,image_file_id:"jpg"+kw,technical_sheet_sha256:"a".repeat(64),image_sha256:"b".repeat(64),photo_model_match_status:"approved"}}));
 const files=products.flatMap(p=>[["pdf",p.metadata.technical_sheet_file_id,"application/pdf"],["jpg",p.metadata.image_file_id,"image/jpeg"]].map(([ext,id,mime])=>({id,tenant_id:t,filename:id+"."+ext,mime_type:mime,object_path:t+"/"+id+"."+ext,status:"ready",byte_size:1000})));
 const context={tenantId:t,tenantSlug:"family-power",conversationId:"conv",inboundMessageId:"msg",direction:"inbound",channelId:"ch",inboundChannelId:"ch",provider:"whatsapp",channelStatus:"connected",recipientVerified:true,replyWindowOpen:true,automationEnabled:true};
 const request=(s)=>resolveCatalogRequest(s,products,t);
