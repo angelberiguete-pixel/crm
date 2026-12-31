@@ -60,9 +60,11 @@ export default function FamilyPowerQuotations({tenantId}:{tenantId:string}){
  const preview=quotes.find(q=>q.id===previewId)??null;
  const previewItems=savedLines.filter(l=>l.quotation_id===previewId);
  function clientFor(q:Quote){return label(q.metadata?.customer_name_snapshot)||people.find(p=>p.id===q.contact_id)?.display_name||"Cliente";}
- function phoneFor(q:Quote){const p=people.find(v=>v.id===q.contact_id);return p?.whatsapp_phone??p?.phone??label(q.metadata?.customer_phone_snapshot);}
+ function phoneFor(q:Quote){return label(q.metadata?.customer_phone_snapshot);}
  function dataFor(q:Quote):QuotePdfData{
-   return {number:q.quote_number,client:clientFor(q),phone:phoneFor(q),createdAt:q.created_at,
+   const reviewedName=label(q.metadata?.customer_name_snapshot);
+   if(!reviewedName)throw Error("Falta el nombre confirmado en la cotización guardada.");
+   return {number:q.quote_number,client:reviewedName,phone:phoneFor(q),createdAt:q.created_at,
      validUntil:q.valid_until,notes:q.notes,total:q.total,status:q.status,
      lines:savedLines.filter(l=>l.quotation_id===q.id).map(l=>({description:l.description,quantity:l.quantity,unit_price:l.unit_price}))};
  }
@@ -149,17 +151,19 @@ export default function FamilyPowerQuotations({tenantId}:{tenantId:string}){
    try{
      const url=URL.createObjectURL(pdfBlob(q)),a=document.createElement("a");
      a.href=url;a.download=q.quote_number+".pdf";document.body.append(a);a.click();a.remove();
-     window.setTimeout(()=>URL.revokeObjectURL(url),10000);
-   }catch{setError("La cotización necesita productos guardados para generar el PDF.");}
+     window.setTimeout(()=>URL.revokeObjectURL(url),10000);return true;
+   }catch(e){setError(e instanceof Error?e.message:"No se pudo generar el PDF.");return false;}
  }
  async function share(q:Quote){
    setError("");setSuccess("");
-   if(!shareReviewed)return setError("Confirma que verificaste los precios y productos antes de compartir.");
+   if(!shareReviewed)return setError("Confirma que verificaste el destinatario, los precios y productos antes de compartir.");
    if(!savedLines.some(l=>l.quotation_id===q.id))return setError("La cotización no tiene artículos.");
    const phone=normalizeWhatsAppNumber(phoneFor(q));
-   if(!phone)return setError("Este cliente no tiene un número válido para WhatsApp. Revisa su contacto antes de compartir.");
+   if(!phone)return setError("La cotización no tiene un número de WhatsApp confirmado. Corrige el borrador antes de compartir.");
    const message="Hola "+clientFor(q)+", te compartimos la cotización "+q.quote_number+" de Family Power. Total: "+money(q.total)+".";
-   const file=new File([new Uint8Array(buildFamilyQuotePdf(dataFor(q))).buffer as ArrayBuffer],q.quote_number+".pdf",{type:"application/pdf"});
+   let file:File;
+   try{file=new File([new Uint8Array(buildFamilyQuotePdf(dataFor(q))).buffer as ArrayBuffer],q.quote_number+".pdf",{type:"application/pdf"});}
+   catch(e){return setError(e instanceof Error?e.message:"No se pudo generar el PDF.");}
    try{
      if(typeof navigator.share==="function"&&typeof navigator.canShare==="function"&&navigator.canShare({files:[file]})){
        await navigator.share({files:[file],title:"Cotización Family Power",text:message});
@@ -169,7 +173,7 @@ export default function FamilyPowerQuotations({tenantId}:{tenantId:string}){
    }catch(e){
      if((e as Error)?.name==="AbortError")return;
    }
-   download(q);
+   if(!download(q))return;
    window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(message),"_blank","noopener,noreferrer");
    setSuccess("Se descargó el PDF y se abrió WhatsApp. Adjunta el archivo manualmente; no se envió ningún mensaje automáticamente.");
  }
@@ -235,9 +239,9 @@ export default function FamilyPowerQuotations({tenantId}:{tenantId:string}){
          <button type="button" className="button small" onClick={()=>{const frame=document.getElementById("family-quote-iframe") as HTMLIFrameElement|null;frame?.contentWindow?.focus();frame?.contentWindow?.print();}}><Printer size={15}/> Imprimir</button>
          <button type="button" className="button small primary" onClick={()=>void share(preview)}><Send size={15}/> WhatsApp</button>
        </div>
-       <label className={styles.review}><input type="checkbox" checked={shareReviewed} onChange={e=>setShareReviewed(e.target.checked)}/> Confirmo que revisé artículos y precios antes de compartir.</label>
+       <label className={styles.review}><input type="checkbox" checked={shareReviewed} onChange={e=>setShareReviewed(e.target.checked)}/> Confirmo que revisé los datos del cliente, artículos y precios antes de compartir.</label>
        {preview.status==="draft"&&<button type="button" className="button small" disabled={!shareReviewed||quoteStatusBusy} onClick={()=>void markSent(preview)}>Marcar como enviada (registro manual)</button>}
-       {previewUrl?<iframe id="family-quote-iframe" src={previewUrl+"#toolbar=0"} title={"PDF de "+preview.quote_number} className={styles.pdf}/>:<p role="alert">No se pudo generar el PDF; revisa los artículos de esta cotización.</p>}
+       {previewUrl?<iframe id="family-quote-iframe" src={previewUrl+"#toolbar=0"} title={"PDF de "+preview.quote_number} className={styles.pdf}/>:<p role="alert">No se pudo generar el PDF; revisa los datos confirmados del cliente y los artículos de esta cotización.</p>}
        <div className={styles.mobileNote}>Vista previa dentro de Family Power. La entrega por WhatsApp requiere elegir y confirmar el destinatario.</div>
      </section>
    </div>}
