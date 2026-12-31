@@ -15,9 +15,9 @@ export function draftEmpresiaFirstContact(input:{tenantSlug:unknown;message:unkn
   const m=norm(input.message);
   // Existing opt-out has priority over any later request. Human review must
   // resolve consent; user text alone is not permission to resume outreach.
-  if(input.optedOut || /\b(stop|baja|cancelar suscripcion|no me escriban|no me escribas|no me contacten|no me contactes|no quiero mensajes|no quiero recibir|dejen de escribir|elimina mis datos)\b/.test(m))
+  if(input.optedOut || /\b(stop|baja|cancelar suscripcion|no me escriban|no me escribas|no me escriba|no me contacten|no me contactes|no me contacte|no me manden mensajes|no me mande mensajes|no me envien mensajes|no me envie mensajes|no quiero mensajes|no quiero recibir|no deseo recibir|dejen de escribir|deje de escribir|elimina mis datos|elimine mis datos|eliminar mis datos)\b/.test(m))
     return outcome("opt_out","do_not_contact",null,"Registrar exclusión y detener seguimientos; revisión humana.");
-  if(/\b(humano|persona|asesor|hablar con|reclamo|reclamacion|queja|garantia|pago|transferencia|factura|tarjeta|contrato|devolucion)\b/.test(m))
+  if(/\b(humano|persona|asesor|hablar con|reclamo|reclamacion|queja|garantia|pago|pagos|pagar|transferencia|factura|tarjeta|contrato|devolucion|reembolso|problema con el servicio)\b/.test(m))
     return outcome("human","human_review",null,"Asignar a Ángel; no prometer condiciones, pagos ni devoluciones.");
   if(/\b(catalogo|catalogos|fichas|productos|tienda)\b/.test(m))
     return outcome("catalog","qualification","¡Hola! Gracias por escribir a Empresia. Podemos ayudarte a organizar un catálogo digital. ¿Qué tipo de productos vende tu negocio?","Confirmar alcance, fotos y precios propios del comercio; propuesta revisada antes de cotizar.");
