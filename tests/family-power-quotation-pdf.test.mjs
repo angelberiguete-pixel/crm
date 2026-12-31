@@ -56,3 +56,21 @@ test("WhatsApp links normalize Dominican local phones and reject invalid destina
  assert.match(source,/normalizeWhatsAppNumber\(phoneFor\(q\)\)/);
  assert.match(source,/if\(!phone\)return setError/);
 });
+
+test("Preserves Dominican accents, civil expiration and all description fragments",()=>{
+ const long="X".repeat(120)+" FINAL-DE-ARTICULO";
+ const note="N".repeat(400)+" FIN-DE-NOTA";
+ const pdf=new TextDecoder().decode(buildFamilyQuotePdf({...quote,client:"Ángela Núñez Peña",validUntil:"2027-01-05",notes:note,lines:[{description:long,quantity:1,unit_price:2350}]}));
+ assert.match(pdf,/\\301ngela N\\372\\361ez Pe\\361a/);
+ assert.match(pdf,/05\/01\/2027/);
+ assert.equal((pdf.match(/X{12,36}/g)||[]).reduce((n,s)=>n+s.length,0),120);
+ assert.match(pdf,/FINAL-DE-ARTICULO/);assert.match(pdf,/FIN-DE-NOTA/);
+ assert.match(pdf,/\/Subtype \/Image /);assert.match(pdf,/\/Logo Do/);
+ assert.throws(()=>buildFamilyQuotePdf({...quote,client:"Cliente 😀"}),/caracteres no compatibles/);
+ assert.throws(()=>buildFamilyQuotePdf({...quote,validUntil:"2027-02-30"}),/Fecha inválida/);
+});
+test("Saved recipient is required before sharing and generation failures cannot open WhatsApp",()=>{
+ assert.match(source,/function phoneFor\(q:Quote\)\{return label\(q.metadata\?\.customer_phone_snapshot\);\}/);
+ assert.match(source,/if\(!reviewedName\)throw Error/);
+ assert.match(source,/if\(!download\(q\)\)return;\s*window\.open/);
+});
