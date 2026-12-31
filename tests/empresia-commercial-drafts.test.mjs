@@ -24,3 +24,14 @@ test("catalog, price and demo drafts qualify rather than promise",()=>{
     assert.ok(!/RD\$|US\$|confirmado|pagado|conectado/i.test(d.text));assert.ok(d.text.includes("?"));
   }
 });
+
+test("formal and regional Spanish opt-outs suppress even a commercial request",()=>{
+  for(const m of ["No me escriba más, gracias","Por favor no me contacte","No me manden mensajes aunque quiero precio","No me envíe mensajes, por favor","No deseo recibir publicidad","Elimine mis datos"]){
+    const d=draft(m);assert.equal(d.stage,"do_not_contact",m);assert.equal(d.text,null,m);assert.equal(d.autoSend,false);
+  }
+});
+test("payment, refunds and service problems are held for human review",()=>{
+  for(const m of ["Quiero pagar","Deseo un reembolso","Tengo un problema con el servicio","¿Cuáles son los pagos?"]){
+    const d=draft(m);assert.equal(d.stage,"human_review",m);assert.equal(d.text,null,m);assert.equal(d.autoSend,false);
+  }
+});
