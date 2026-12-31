@@ -1,4 +1,4 @@
-// Receive-only Instagram Login webhook. No Graph sends, customer automation or credentials in client code.
+// Receive-only Instagram webhook, bound to one verified account per app secret. No Graph sends, customer automation or credentials in client code.
 export type IncomingText = {accountId:string;senderId:string;messageId:string;body:string};
 type Router=(message:IncomingText)=>Promise<'stored'|'duplicate'|'unverified_route'|'invalid_message'>;
 const MAX_BYTES=262144;
@@ -42,9 +42,9 @@ async function boundedBody(request:Request):Promise<Uint8Array|null>{
   const raw=new Uint8Array(total);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.byteLength}return raw;
  }finally{reader.releaseLock()}
 }
-export async function handleInstagramWebhook(request:Request,config:{secret?:string;verifyToken?:string;enabled:boolean},route:Router){
- const secret=config.secret,token=config.verifyToken;
- if(!config.enabled||!secret||!token||secret.length<16||token.length<16)return response(503,'not_configured');
+export async function handleInstagramWebhook(request:Request,config:{secret?:string;verifyToken?:string;accountId?:string;enabled:boolean},route:Router){
+ const secret=config.secret,token=config.verifyToken,accountId=config.accountId;
+ if(!config.enabled||!secret||!token||!accountId||!idPattern.test(accountId)||secret.length<16||token.length<16)return response(503,'not_configured');
  if(request.method==='GET'){
   const url=new URL(request.url),challenge=url.searchParams.get('hub.challenge')??'';
   return url.searchParams.get('hub.mode')==='subscribe'&&same(token,url.searchParams.get('hub.verify_token')??'')&&challenge.length>0&&challenge.length<=200?response(200,challenge):response(403,'unauthorized');
@@ -57,6 +57,8 @@ export async function handleInstagramWebhook(request:Request,config:{secret?:str
  if(!await validSignature(raw,signature,secret))return response(401,'invalid_signature');
  let payload:unknown;try{payload=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw))}catch{return response(400,'invalid_json')}
  for(const message of normalizeInstagramTexts(payload)){
+  // A valid app signature is not a grant to route messages for other accounts.
+  if(message.accountId!==accountId)continue;
   try{const result=await route(message);if(!['stored','duplicate','unverified_route','invalid_message'].includes(result))return response(503,'retry_later')}catch{return response(503,'retry_later')}
  }
  // Do not expose whether a recipient belongs to a customer; failures retry idempotently.
