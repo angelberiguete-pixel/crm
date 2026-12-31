@@ -1,9 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
-import { validateTestWhatsAppDraft, hasVerifiedWhatsAppChannel, metaWhatsAppPayload } from "./policy.ts";
+import { validateTestWhatsAppDraft, hasVerifiedWhatsAppChannel, metaWhatsAppPayload, isAllowedTestWhatsAppOrigin, classifyMetaTestFailure } from "./policy.ts";
 
 // This function sends real messages to exactly ONE independently authorized
 // test recipient, after provider onboarding. Never use it for cold outreach.
-const ORIGINS = new Set(["https://crm-revenue-os.vercel.app", "http://localhost:3000"]);
 const respond = (origin:string, payload:unknown, status=200) =>
   new Response(JSON.stringify(payload), {
     status,
@@ -20,7 +19,7 @@ const rejection = (origin:string, code:string, status:number) => respond(origin,
 
 Deno.serve(async req => {
   const origin=req.headers.get("origin")??"";
-  if (!ORIGINS.has(origin)) return new Response(JSON.stringify({ok:false,error:"origin_denied"}),{status:403,headers:{"Content-Type":"application/json"}});
+  if (!isAllowedTestWhatsAppOrigin(origin)) return new Response(JSON.stringify({ok:false,error:"origin_denied"}),{status:403,headers:{"Content-Type":"application/json"}});
   if(req.method==="OPTIONS")return respond(origin,{ok:true});
   if(req.method!=="POST")return rejection(origin,"method_denied",405);
 
@@ -97,8 +96,9 @@ Deno.serve(async req => {
   }
 
   if(!response.ok){
-    await mark("failed","meta_http_"+response.status,null);
-    return rejection(origin,"meta_rejected_message",502);
+    const failure = classifyMetaTestFailure(response.status);
+    await mark(failure.status,"meta_http_"+response.status,null);
+    return rejection(origin,failure.error,502);
   }
   const result=await response.json().catch(()=>null);
   const providerId=result&&Array.isArray(result.messages)&&typeof result.messages[0]?.id==="string"?result.messages[0].id:null;

@@ -33,3 +33,19 @@ export function metaWhatsAppPayload(to: string, body: string) {
     text: { preview_url: false, body: body.trim() },
   };
 }
+
+// Exact application origins only; CORS is not an authorization boundary.
+export function isAllowedTestWhatsAppOrigin(origin: unknown): boolean {
+  return origin === "https://portal-empresia.vercel.app" ||
+    origin === "https://crm-revenue-os.vercel.app" ||
+    origin === "http://localhost:3000";
+}
+
+// A gateway/server error or timeout does not prove the message was rejected.
+// Keep ambiguous outcomes quarantined instead of encouraging a second send.
+export function classifyMetaTestFailure(status: number): {status:"failed"|"uncertain";error:string} {
+  if (status === 408 || status >= 500 || status < 400) {
+    return {status:"uncertain",error:"delivery_uncertain_do_not_retry"};
+  }
+  return {status:"failed",error:"meta_rejected_message"};
+}
