@@ -99,3 +99,35 @@ Ruta del CRM: \`/crm/integrations\`, accesible desde CRM → Configuración → 
 
 ### Prueba obligatoria de habilitación por canal
 Meta/Google deben completar consentimiento real, identidad y tenant verificados, recibir un evento firmado legítimo, almacenar una sola conversación/contacto, enviar a un destinatario de prueba autorizado, almacenar recibo real, probar reintentos sin duplicados y confirmar entrega. Ningún canal pasa a operativo ni se habilita \`auto_reply\` por el hecho de registrar una solicitud.
+
+
+## 31 diciembre 2026 — corte operativo del primer piloto Empresia (solo lectura)
+
+**Recepción real: NO-GO. Envío real: NO-GO.** La consulta al proyecto principal encontró `meta-whatsapp-inbound` activo (v5, sin JWT; no se verificó el bundle ni se hizo un POST), tablas de rutas y recibos, y RPC de ingreso ejecutable por `service_role`, no por `anon` o `authenticated`. No hay rutas Meta o YCloud registradas. La función `whatsapp-test-send` no aparece desplegada y falta la tabla `whatsapp_send_attempts`; su migración ya existe en `supabase/migrations/20261028212000_whatsapp_test_sends_private_ledger.sql`. No crear otra migración duplicada ni aplicar esta a producción antes de QA y autorización. La versión activa del receptor no equivale al código corregido en PR #209.
+
+Consulta de preflight **solo lectura** comprobada en el proyecto principal. Los resultados comprueban estructuras y permisos, no credenciales, propiedad, rutas, identidad del proveedor ni entrega. En el entorno aislado, repetirla antes de probar:
+
+```sql
+WITH objects AS (
+  SELECT to_regclass('public.meta_whatsapp_routes') AS routes,
+         to_regclass('public.meta_whatsapp_inbound_receipts') AS receipts,
+         to_regclass('public.whatsapp_send_attempts') AS outbound_ledger,
+         to_regprocedure('public.ingest_verified_whatsapp_text(text,text,text,text,text,text)') AS ingest_rpc
+)
+SELECT routes IS NOT NULL AS routes_present,
+       receipts IS NOT NULL AS receipts_present,
+       ingest_rpc IS NOT NULL AS inbound_rpc_present,
+       coalesce(has_function_privilege('service_role',ingest_rpc,'EXECUTE'),false) AS service_can_ingest,
+       coalesce(has_function_privilege('anon',ingest_rpc,'EXECUTE'),false) AS anon_can_ingest,
+       coalesce(has_function_privilege('authenticated',ingest_rpc,'EXECUTE'),false) AS browser_can_ingest,
+       outbound_ledger IS NOT NULL AS outbound_ledger_present,
+       coalesce((select relrowsecurity from pg_class where oid=outbound_ledger),false) AS ledger_rls,
+       coalesce(has_table_privilege('anon',outbound_ledger,'INSERT'),false) AS anon_ledger_insert,
+       coalesce(has_table_privilege('authenticated',outbound_ledger,'INSERT'),false) AS browser_ledger_insert,
+       coalesce(has_table_privilege('service_role',outbound_ledger,'INSERT'),false) AS service_ledger_insert
+FROM objects;
+````
+
+La ausencia del ledger bloquea únicamente el envío controlado; la verificación del número y el ensayo de recepción son la primera prioridad. Antes de habilitar una ruta, probar el flujo en un entorno aislado con fixtures: la función de enrutamiento exige `channels.status='connected'` como condición interna; no declarar un canal operativo al usuario solo por ese estado. No activar un número productivo para sortear esa condición. La metadata de producción también muestra triggers automáticos sobre contactos y mensajes; el receptor programa seguimiento humano, pero no se ha comprobado que todos los eventos genéricos queden inactivos en un piloto real. En staging verificar efecto de los triggers y que no se envíen mensajes, se cobren servicios ni se ejecute IA externa; un evento saliente no autorizado es NO-GO.
+
+Primera evidencia aceptable tras autorización de Meta: identidad, titularidad y elegibilidad de coexistencia del número Empresia comprobadas, historial opcional no importado; un único mensaje fresco de un número de prueba autorizado aparece una vez en el buzón correcto y la aplicación móvil sigue funcionando. Correlacionar el ID del proveedor y comprobar que otra empresa no pueda acceder. Si falla, deshabilitar la ruta de ensayo conforme al plan de rollback; no desvincular la app. La prueba de respuesta manual y sus recibos se realizará después de instalar/verificar el ledger y autorizar ese destinatario. Nunca activar auto-respuesta antes de completar ambos hitos.
